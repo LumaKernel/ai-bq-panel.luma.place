@@ -1,6 +1,8 @@
 // BQ panel: static page. SA key → RS256 JWT (WebCrypto) → BigQuery REST (CORS). No server.
 // 変更時の注意: コマンドを追加したら dispatch() と HELP の両方を更新する。
 
+import { b64u, importSigningKey, parseKey, toCompact } from './key.js';
+
 const $ = (id) => document.getElementById(id);
 const STORE = 'bqp';
 const SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
@@ -23,6 +25,7 @@ head <[p.]ds.t> [n]        先頭n行(課金なし tabledata.list)
 ls [ds]                    dataset一覧 / table一覧
 schema <[p.]ds.t>          スキーマ+メタ  (! REQUIRED, [] REPEATED)
 projects                   参照可能project
+compact                    ログイン中の鍵の短縮形(~400字, PW欄にそのまま使える)
 job <jobId> [loc]          ジョブ結果
 cancel [jobId]             ジョブ取消(省略時=実行中)
 load <[p.]ds.t> [WRITE_APPEND|WRITE_TRUNCATE|WRITE_EMPTY]  ファイル欄をロード(拡張子で形式, autodetect)
@@ -34,11 +37,7 @@ TSV: NULL=NULL, セル内 \\t \\n \\\\ はエスケープ, STRUCT/ARRAY/JSON は
 
 // ---------- pure helpers
 const enc = new TextEncoder();
-const b64u = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''))
-  .replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 const b64uJson = (o) => b64u(enc.encode(JSON.stringify(o)));
-const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-const pemToDer = (pem) => unb64(pem.replace(/-----[^-]+-----|\s+/g, ''));
 const qs = (o) => new URLSearchParams(
   Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]),
 ).toString();
@@ -52,15 +51,12 @@ const fmtBytes = (n) => {
   return go(Number(n), 0);
 };
 
-const parseCred = (id, pw) => {
-  const t = pw.trim();
-  const k = JSON.parse(t.startsWith('{') ? t : new TextDecoder().decode(unb64(t)));
-  if (!isObj(k) || k.type !== 'service_account' || typeof k.private_key !== 'string' || typeof k.client_email !== 'string') {
-    throw new Error('PW が service account key JSON ではない');
-  }
-  const project = id.trim() || k.project_id;
-  if (!project) throw new Error('ID(project) が空で key に project_id も無い');
-  return Object.freeze({ email: k.client_email, pem: k.private_key, kid: k.private_key_id, project });
+// ID = 既定 project (空なら key から導出)。cred.compact は sessionStorage 保存と compact コマンド用
+const parseCred = async (id, pw) => {
+  const k = await parseKey(pw);
+  const project = id.trim() || k.project;
+  if (!project) throw new Error('ID(project) が空で key から project も導出できない');
+  return Object.freeze({ ...k, project, compact: toCompact(k) });
 };
 
 // "[project.]dataset.table" — project 部分に "." を含む domain-scoped project も許す (右から解釈)
@@ -379,6 +375,7 @@ const dispatch = async (s) => {
     case 'schema': case 'desc': return schema(arg.trim());
     case 'head': return headRows(arg.trim());
     case 'projects': return projects();
+    case 'compact': return state.cred.compact;
     case 'dry': return query(arg.trim(), true);
     case 'job': return jobResults(arg.trim());
     case 'cancel': return cancel(arg.trim());
@@ -439,9 +436,7 @@ const enter = async (cred, nonce) => {
   state.nonce = nonce;
   state.mode = 'jwt';
   state.tok = null;
-  state.key = await crypto.subtle.importKey(
-    'pkcs8', pemToDer(cred.pem), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign'],
-  );
+  state.key = await importSigningKey(cred.jwk);
   $('login').hidden = true;
   $('app').hidden = false;
   $('p').value = cred.project;
@@ -454,8 +449,8 @@ const enter = async (cred, nonce) => {
 const boot = () => {
   const saved = sessionStorage.getItem(STORE);
   if (saved) {
-    const { cred, nonce } = JSON.parse(saved);
-    enter(Object.freeze(cred), nonce).catch((e) => { sessionStorage.removeItem(STORE); alert(e.message); location.reload(); });
+    const { id, compact, nonce } = JSON.parse(saved);
+    parseCred(id, compact).then((cred) => enter(cred, nonce)).catch((e) => { sessionStorage.removeItem(STORE); alert(e.message); location.reload(); });
   } else {
     $('login').hidden = false;
   }
@@ -465,14 +460,27 @@ const boot = () => {
     const form = ev.currentTarget;
     const f = new FormData(form);
     try {
-      const cred = parseCred(String(f.get('username') ?? ''), String(f.get('password') ?? ''));
+      const id = String(f.get('username') ?? '');
+      const cred = await parseCred(id, String(f.get('password') ?? ''));
       const nonce = b64u(crypto.getRandomValues(new Uint8Array(6)));
       await enter(cred, nonce);
-      sessionStorage.setItem(STORE, JSON.stringify({ cred, nonce }));
+      sessionStorage.setItem(STORE, JSON.stringify({ id, compact: cred.compact, nonce }));
       form.reset();
       await exec('projects'); // 疎通確認
     } catch (e) {
       alert(`login failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  });
+
+  $('shrink').addEventListener('click', async () => {
+    try {
+      const k = await parseKey($('pw').value);
+      const c = toCompact(k);
+      $('pw').value = c;
+      $('compact').value = c;
+      $('compact').hidden = false;
+    } catch (e) {
+      alert(`短縮失敗: ${e instanceof Error ? e.message : String(e)}`);
     }
   });
 

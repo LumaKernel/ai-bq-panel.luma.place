@@ -14,9 +14,10 @@
 <form id="login" hidden>
   <h1>BQ panel</h1>
   <label>ID <input name="username" autocomplete="username" placeholder="default project (空ならkeyのproject_id)"></label>
-  <label>PW <input name="password" type="password" autocomplete="current-password" required placeholder="service account key JSON (生 or base64)"></label>
-  <button>login</button>
-  <p>key はこのタブの sessionStorage にのみ保存。通信先は *.googleapis.com のみ (CSP で強制)。</p>
+  <label>PW <input id="pw" name="password" type="password" autocomplete="current-password" required placeholder="SA key JSON (生/base64) or 短縮形 bq1.…"></label>
+  <div class="bar"><button>login</button> <button id="shrink" type="button">JSON→短縮形</button></div>
+  <textarea id="compact" readonly hidden rows="4" aria-label="短縮形"></textarea>
+  <p>短縮形 (~400字) は RSA の p,q と email だけを持ち、残りはブラウザで復元。key はこのタブの sessionStorage にのみ保存。通信先は *.googleapis.com のみ (CSP で強制)。</p>
 </form>
 
 <section id="app" hidden>
