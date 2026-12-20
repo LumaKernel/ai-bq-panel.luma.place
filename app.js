@@ -26,6 +26,7 @@ head <[p.]ds.t> [n]        先頭n行(課金なし tabledata.list)
 ls [ds]                    dataset一覧 / table一覧
 schema <[p.]ds.t>          スキーマ+メタ  (! REQUIRED, [] REPEATED)
 projects                   参照可能project
+usage                      この SA の今月/今日(PT)の課金対象量と定価換算 (JOBS_BY_USER, loc欄のregion, 既定US)
 compact                    ログイン中の鍵の短縮形(~400字, PW欄にそのまま使える)
 job <jobId> [loc]          ジョブ結果
 cancel [jobId]             ジョブ取消(省略時=実行中)
@@ -319,6 +320,27 @@ const headRows = async (arg) => {
   return page(undefined);
 };
 
+// 課金データは遅延するので、ジョブ履歴 (即時反映) から集計する。定価 $6.25/TiB、無料枠 1TiB/月は請求アカウント全体で別途
+const USD_PER_TIB = 6.25;
+const usage = async () => {
+  const region = (opts().loc || 'US').toLowerCase();
+  const sql = `SELECT COUNT(*) AS jobs, COUNTIF(error_result IS NOT NULL) AS errors,
+  IFNULL(SUM(total_bytes_billed), 0) AS month_b,
+  IFNULL(SUM(IF(creation_time >= TIMESTAMP(DATETIME_TRUNC(CURRENT_DATETIME('America/Los_Angeles'), DAY), 'America/Los_Angeles'), total_bytes_billed, 0)), 0) AS today_b,
+  IFNULL(MAX(total_bytes_billed), 0) AS max_b
+FROM \`${project()}\`.\`region-${region}\`.INFORMATION_SCHEMA.JOBS_BY_USER
+WHERE creation_time >= TIMESTAMP_TRUNC(CURRENT_TIMESTAMP(), MONTH) AND job_type = 'QUERY'`;
+  const r = await api('POST', `/v2/projects/${project()}/queries`, { query: sql, useLegacySql: false, timeoutMs: 30000, location: opts().loc || 'US' });
+  const done = r.jobComplete ? r : await waitResults(r.jobReference, 1);
+  const [jobs, errors, monthB, todayB, maxB] = done.rows[0].f.map((c) => Number(c.v));
+  const usd = (b) => `$${(b / 1024 ** 4 * USD_PER_TIB).toFixed(4)}`;
+  return `# usage sa=${state.cred.email} p=${project()} region-${region}
+month\tjobs=${jobs} errors=${errors} billed=${fmtBytes(monthB)} ${usd(monthB)}
+today(PT)\tbilled=${fmtBytes(todayB)} ${usd(todayB)}
+max1query\tbilled=${fmtBytes(maxB)}
+# 定価換算 ($${USD_PER_TIB}/TiB)。無料枠 1TiB/月 (請求アカウント全体) 控除前。この集計自体も最低 10MB 課金`;
+};
+
 const projects = async () => {
   const ps = await listAll('/v2/projects', 'projects');
   return withMeta(ps.map((p) => `${p.projectReference.projectId}\t${p.friendlyName ?? ''}`), `projects=${ps.length}`);
@@ -385,6 +407,7 @@ const dispatch = async (s) => {
     case 'schema': case 'desc': return schema(arg.trim());
     case 'head': return headRows(arg.trim());
     case 'projects': return projects();
+    case 'usage': return usage();
     case 'compact': return state.cred.compact;
     case 'dry': return query(arg.trim(), true);
     case 'job': return jobResults(arg.trim());

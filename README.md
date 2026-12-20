@@ -12,6 +12,7 @@ BigQuery を AI エージェント (ブラウザ操作) から少ないトーク
 - 出力は TSV + `# rows=… job=…` のメタ行。コマンド一覧は `help`
 - 課金ガード: `gb` 欄 (既定 10) が 1 クエリの `maximumBytesBilled`。超えるクエリは課金前にエラー。空で無制限
 - 必要な IAM: プロジェクトに `roles/bigquery.jobUser` (ジョブ作成はプロジェクト権限)。データ権限はデータセット単位で付与
+  - `usage` (自分のジョブ履歴 JOBS_BY_USER の集計) には `bigquery.jobs.list` が要る → `roles/bigquery.user`
 
 ## key.js CLI
 
