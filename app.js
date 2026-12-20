@@ -120,6 +120,9 @@ const strip = (x) => {
     .map(([k, v]) => [k, strip(v)]));
 };
 
+// 本文行 + "# ..." メタ行。本文が空でも先頭に空行を出さない
+const withMeta = (lines, m) => [...lines, `# ${m}`].join('\n');
+
 const meta = (pairs) => pairs.filter(([, v]) => v !== undefined && v !== null && v !== false && v !== '')
   .map(([k, v]) => (v === true ? k : `${k}=${v}`)).join(' ');
 
@@ -263,16 +266,16 @@ const cancel = async (arg) => {
 const ls = async (arg) => {
   if (!arg) {
     const ds = await listAll(`/v2/projects/${project()}/datasets`, 'datasets');
-    return ds.map((d) => `${d.datasetReference.datasetId}\t${d.location}`).join('\n') + `\n# datasets=${ds.length} p=${project()}`;
+    return withMeta(ds.map((d) => `${d.datasetReference.datasetId}\t${d.location}`), `datasets=${ds.length} p=${project()}`);
   }
   const [p, d] = arg.includes('.') ? [arg.slice(0, arg.lastIndexOf('.')), arg.slice(arg.lastIndexOf('.') + 1)] : [project(), arg];
   const ts = await listAll(`/v2/projects/${p}/datasets/${d}/tables`, 'tables');
-  return ts.map((t) => [
+  return withMeta(ts.map((t) => [
     t.tableReference.tableId, t.type,
     t.timePartitioning ? `part=${t.timePartitioning.type}(${t.timePartitioning.field ?? '_PARTITIONTIME'})` : '',
     t.rangePartitioning ? `part=RANGE(${t.rangePartitioning.field})` : '',
     t.clustering ? `cluster=${t.clustering.fields.join(',')}` : '',
-  ].filter(Boolean).join('\t')).join('\n') + `\n# tables=${ts.length} ds=${p}.${d}`;
+  ].filter(Boolean).join('\t')), `tables=${ts.length} ds=${p}.${d}`);
 };
 
 const schema = async (arg) => {
@@ -312,7 +315,7 @@ const headRows = async (arg) => {
 
 const projects = async () => {
   const ps = await listAll('/v2/projects', 'projects');
-  return ps.map((p) => `${p.projectReference.projectId}\t${p.friendlyName ?? ''}`).join('\n') + `\n# projects=${ps.length}`;
+  return withMeta(ps.map((p) => `${p.projectReference.projectId}\t${p.friendlyName ?? ''}`), `projects=${ps.length}`);
 };
 
 const waitJob = async (ref) => {
