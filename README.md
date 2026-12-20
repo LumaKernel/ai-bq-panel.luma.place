@@ -10,6 +10,17 @@ BigQuery を AI エージェント (ブラウザ操作) から少ないトーク
 - 認証: self-signed JWT → 401 なら OAuth token 交換にフォールバック
 - URL 実行: `#k=<セッション鍵>&q=<コマンド>`。`k` はログイン後のステータス行に表示 (他サイトからのリンク経由の実行を防ぐ)
 - 出力は TSV + `# rows=… job=…` のメタ行。コマンド一覧は `help`
+- 課金ガード: `gb` 欄 (既定 10) が 1 クエリの `maximumBytesBilled`。超えるクエリは課金前にエラー。空で無制限
+- 必要な IAM: プロジェクトに `roles/bigquery.jobUser` (ジョブ作成はプロジェクト権限)。データ権限はデータセット単位で付与
+
+## key.js CLI
+
+```sh
+./key.js                      # ヘルプ
+./key.js compact sa.json      # → bq1.…
+./key.js expand 'bq1.…'       # → SA key JSON (PEM 再生成)
+./key.js info sa.json         # 秘密を出さずに email/kid/project/鍵長
+```
 
 テスト: `bun test` (key.js の短縮・復元・署名検証)
 

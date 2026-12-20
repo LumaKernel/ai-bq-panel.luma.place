@@ -17,9 +17,10 @@ const LOAD_FORMATS = Object.freeze({
   ndjson: 'NEWLINE_DELIMITED_JSON', parquet: 'PARQUET', avro: 'AVRO', orc: 'ORC',
 });
 
-const helpText = (k) => `URL実行: #k=${k}&q=<urlencoded cmd>[&p=&loc=&max=&fmt=]  結果=#out 状態=#st(running|ok|err)
+const helpText = (k) => `URL実行: #k=${k}&q=<urlencoded cmd>[&p=&loc=&max=&fmt=&gb=]  結果=#out 状態=#st(running|ok|err)
 <SQL>                      クエリ/DML/DDL/スクリプト(標準SQL)
 dry <SQL>                  dry run: bytes+schema
+gb欄                       1クエリの課金上限GB (maximumBytesBilled, 空=無制限) 超過は課金前にエラー
 more                       直前結果の次ページ
 head <[p.]ds.t> [n]        先頭n行(課金なし tabledata.list)
 ls [ds]                    dataset一覧 / table一覧
@@ -133,7 +134,10 @@ const project = () => $('p').value.trim() || state.cred.project;
 const opts = () => {
   const max = Number($('max').value);
   if (!Number.isInteger(max) || max < 0) throw new Error(`max が不正: ${$('max').value}`);
-  return Object.freeze({ max, loc: $('loc').value.trim(), fmt: $('fmt').value });
+  const gbText = $('gb').value.trim();
+  const gb = gbText === '' ? undefined : Number(gbText);
+  if (gb !== undefined && !(gb > 0)) throw new Error(`gb が不正: ${gbText} (空=無制限)`);
+  return Object.freeze({ max, loc: $('loc').value.trim(), fmt: $('fmt').value, gb });
 };
 
 const signJwt = async (claims) => {
@@ -231,7 +235,8 @@ const renderQuery = (r, ref, o) => {
     ['job', ref.jobId], ['loc', ref.location], ['bytes', fmtBytes(r.totalBytesProcessed)],
     ['cache', r.cacheHit], ['affected', r.numDmlAffectedRows],
   ]);
-  if (!fields) return `# ok ${m}`;
+  // DDL/DML は schema だけ返り totalRows が無い → ヘッダ不要
+  if (!fields || (r.totalRows === undefined && !r.rows)) return `# ok ${m}`;
   const n = r.rows?.length ?? 0;
   return `${renderRows(fields, r.rows, o.fmt)}\n# rows=${n}/${r.totalRows} ${m}${r.pageToken ? ' | next: more' : ''}`;
 };
@@ -242,6 +247,7 @@ const query = async (sql, dry) => {
   const r0 = await api('POST', `/v2/projects/${project()}/queries`, {
     query: sql, useLegacySql: false, maxResults: o.max, timeoutMs: 30000, dryRun: dry,
     location: o.loc || undefined, formatOptions: { useInt64Timestamp: true },
+    maximumBytesBilled: o.gb === undefined ? undefined : String(Math.floor(o.gb * 1e9)),
   });
   if (dry) return [`# dry ok bytes=${fmtBytes(r0.totalBytesProcessed)}`, ...schemaLines(r0.schema?.fields ?? [])].join('\n');
   const ref = r0.jobReference;
@@ -327,7 +333,8 @@ const waitJob = async (ref) => {
   }
   const e = j.status.errorResult;
   if (e) throw new Error(`job=${ref.jobId} ${e.reason}: ${e.message}${(j.status.errors ?? []).slice(0, 5).map((x) => `\n  ${x.message}`).join('')}`);
-  return `# ok job=${ref.jobId} ${JSON.stringify(strip(j.statistics?.load ?? j.statistics ?? {}))}`;
+  const l = j.statistics?.load;
+  return `# ok ${meta([['job', ref.jobId], ['rows', l?.outputRows], ['bytes', fmtBytes(l?.outputBytes)], ['bad', l?.badRecords]])}`;
 };
 
 const load = async (arg) => {
@@ -426,7 +433,7 @@ const fromHash = () => {
     setSt('err', 'err');
     return;
   }
-  for (const k of ['p', 'loc', 'max', 'fmt']) if (h.has(k)) $(k).value = h.get(k);
+  for (const k of ['p', 'loc', 'max', 'fmt', 'gb']) if (h.has(k)) $(k).value = h.get(k);
   const q = h.get('q');
   if (q !== null) {
     $('cmd').value = q;

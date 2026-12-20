@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 // SA 鍵の読み込みと短縮形。
 // 短縮形: "bq1.<b64u(p||q)>.<b64u(kid bytes)>.<email>"  (~400文字)
 //   RSA 秘密鍵は素因数 p,q と e=65537 から n,d,dp,dq,qi を復元できるので p,q だけ持つ。
@@ -89,3 +90,56 @@ export const toCompact = (k) => {
 };
 
 export const importSigningKey = (jwk) => crypto.subtle.importKey('jwk', jwk, ALG, false, ['sign']);
+
+// 短縮形 → 完全な SA key JSON (private_key は PKCS#8 PEM で再生成)
+export const toSaJson = async (k) => {
+  const key = await crypto.subtle.importKey('jwk', { ...k.jwk, ext: true }, ALG, true, ['sign']);
+  const der = new Uint8Array(await crypto.subtle.exportKey('pkcs8', key));
+  const b64 = btoa(Array.from(der, (b) => String.fromCharCode(b)).join('')).match(/.{1,64}/g).join('\n');
+  return JSON.stringify({
+    type: 'service_account', project_id: k.project, private_key_id: k.kid,
+    private_key: `-----BEGIN PRIVATE KEY-----\n${b64}\n-----END PRIVATE KEY-----\n`,
+    client_email: k.email, token_uri: 'https://oauth2.googleapis.com/token',
+  }, null, 2);
+};
+
+// ---------- CLI (bun ./key.js / node ./key.js)。ブラウザでは import.meta.main が無いので実行されない
+const HELP = `usage: ./key.js <command> [input]
+  compact <sa.json|->   SA key JSON (生/base64) → 短縮形 bq1.… (~400字) を出力
+  expand  <bq1.…|file|->  短縮形 → SA key JSON を出力 (秘密鍵を含むので扱い注意)
+  info    <input|->     秘密を出さずに email / kid / project / 鍵長 を表示
+  help                  このヘルプ
+input: ファイルパス、"-" で stdin、または値そのもの`;
+
+const readInput = async (arg) => {
+  if (arg === undefined) throw new Error('input が無い (help 参照)');
+  if (arg === '-') {
+    const chunks = [];
+    for await (const c of process.stdin) chunks.push(c);
+    return Buffer.concat(chunks).toString('utf8');
+  }
+  if (arg.startsWith('bq1.') || arg.trim().startsWith('{')) return arg;
+  const { readFile } = await import('node:fs/promises');
+  return readFile(arg, 'utf8');
+};
+
+const cli = async ([cmd, arg]) => {
+  switch (cmd) {
+    case undefined: case 'help': case '-h': case '--help':
+      return HELP;
+    case 'compact': return toCompact(await parseKey(await readInput(arg)));
+    case 'expand': return toSaJson(await parseKey(await readInput(arg)));
+    case 'info': {
+      const k = await parseKey(await readInput(arg));
+      return JSON.stringify({ email: k.email, kid: k.kid, project: k.project, bits: unb64u(k.jwk.n).length * 8, compactLength: toCompact(k).length });
+    }
+    default: throw new Error(`unknown command: ${cmd}\n\n${HELP}`);
+  }
+};
+
+if (import.meta.main) {
+  cli(process.argv.slice(2)).then(
+    (out) => { console.log(out); },
+    (e) => { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; },
+  );
+}
