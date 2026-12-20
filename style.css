@@ -14,3 +14,4 @@ input, select, button { font: inherit; }
 #st[data-s="ok"] { color: light-dark(#070, #7d7); }
 pre { margin: 0; white-space: pre; overflow-x: auto; tab-size: 12; }
 #help pre { white-space: pre-wrap; opacity: .85; }
+#pwspec pre { white-space: pre-wrap; font-size: .85rem; }

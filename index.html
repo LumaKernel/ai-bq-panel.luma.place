@@ -17,6 +17,18 @@
   <label>PW <input id="pw" name="password" type="password" autocomplete="current-password" required placeholder="SA key JSON (生/base64) or 短縮形 bq1.…"></label>
   <div class="bar"><button>login</button> <button id="shrink" type="button">JSON→短縮形</button></div>
   <textarea id="compact" readonly hidden rows="4" aria-label="短縮形"></textarea>
+  <details id="pwspec"><summary>PW 形式</summary><pre>次のどれか (前後の空白・改行は無視)
+1. SA key JSON そのまま ({"type":"service_account",…})
+2. 1 を base64 したもの
+3. 短縮形: bq1.&lt;PQ&gt;.&lt;KID&gt;.&lt;EMAIL&gt;
+   PQ    = base64url(p ‖ q)  パディング無し。p,q は RSA 秘密鍵の素因数。
+           同じ長さ (2048bit 鍵なら各 128byte) に先頭 0 埋めして連結、前半 p / 後半 q。
+           e=65537 固定で n=pq, d=e⁻¹ mod (p-1)(q-1), dp, dq, qi をブラウザで復元
+   KID   = base64url(private_key_id の 16進をバイト列にしたもの)。空可 (空なら OAuth 交換で認証)
+   EMAIL = client_email。末尾 ".iam.gserviceaccount.com" は省略可
+           (@ の後に "." が無ければ補完)。email 内の "." はそのまま (最初の3つの "." で区切る)
+   作り方: 上の JSON を入れて「JSON→短縮形」/ ログイン後 compact / CLI ./key.js compact sa.json
+ID: 既定 project。空なら JSON は project_id、短縮形は EMAIL の name@&lt;project&gt;.iam… から導出</pre></details>
   <p>短縮形 (~400字) は RSA の p,q と email だけを持ち、残りはブラウザで復元。key はこのタブの sessionStorage にのみ保存。通信先は *.googleapis.com のみ (CSP で強制)。</p>
 </form>
 
