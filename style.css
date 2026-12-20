@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; font: 14px/1.4 ui-monospace, monospace; }
+body { margin: 0; }
+main { max-inline-size: 100rem; margin-inline: auto; padding: 1rem; }
+h1 { font-size: 1.2rem; margin: 0 0 1rem; }
+#login { display: grid; gap: .75rem; max-inline-size: 40rem; }
+#login:not([hidden]) { display: grid; }
+#login label { display: grid; gap: .25rem; }
+#login p { opacity: .7; font-size: .85rem; margin: 0; }
+textarea { inline-size: 100%; box-sizing: border-box; font: inherit; field-sizing: content; min-block-size: 6lh; }
+.bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-block: .5rem; }
+input, select, button { font: inherit; }
+#st { margin: .25rem 0; }
+#st[data-s="err"] { color: light-dark(#b00, #f77); }
+#st[data-s="ok"] { color: light-dark(#070, #7d7); }
+pre { margin: 0; white-space: pre; overflow-x: auto; tab-size: 12; }
+#help pre { white-space: pre-wrap; opacity: .85; }

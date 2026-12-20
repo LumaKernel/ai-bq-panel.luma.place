@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://*.googleapis.com; form-action 'none'; base-uri 'none'">
+<title>BQ panel</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+<form id="login" hidden>
+  <h1>BQ panel</h1>
+  <label>ID <input name="username" autocomplete="username" placeholder="default project (空ならkeyのproject_id)"></label>
+  <label>PW <input name="password" type="password" autocomplete="current-password" required placeholder="service account key JSON (生 or base64)"></label>
+  <button>login</button>
+  <p>key はこのタブの sessionStorage にのみ保存。通信先は *.googleapis.com のみ (CSP で強制)。</p>
+</form>
+
+<section id="app" hidden>
+  <form id="run">
+    <textarea id="cmd" name="cmd" rows="6" spellcheck="false" placeholder="SQL or command (help)"></textarea>
+    <div class="bar">
+      <button id="go">run</button>
+      <label>p <input id="p" size="18"></label>
+      <label>loc <input id="loc" size="6" placeholder="auto"></label>
+      <label>max <input id="max" size="5" value="100"></label>
+      <label>fmt <select id="fmt"><option>tsv</option><option>json</option></select></label>
+      <input id="file" type="file" title="load コマンド用">
+      <button id="logout" type="button">logout</button>
+      <output id="who"></output>
+    </div>
+  </form>
+  <p id="st" role="status">idle</p>
+  <pre id="out"></pre>
+  <details id="help"><summary>help</summary><pre id="helptext"></pre></details>
+</section>
+</main>
+</body>
+</html>
